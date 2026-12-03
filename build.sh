@@ -2,6 +2,11 @@
 set -e 
 export DEBIAN_FRONTEND=noninteractive
 CI_PROJECT_DIR=$PWD
+
+# Pinned component versions (override via environment to bump)
+MODSECURITY_VERSION="${MODSECURITY_VERSION:-v3.0.17}"
+MODSECURITY_NGINX_VERSION="${MODSECURITY_NGINX_VERSION:-v1.0.4}"
+CRS_VERSION="${CRS_VERSION:-v4.31.0}"
 NGINX_VERSION_REQ=$(echo "$TAG_NAME" | sed -E 's/^nginx-//; s/^[vV]//')
 
 
@@ -58,7 +63,7 @@ apt install -y \
 rm -rf /nginx && mkdir -p /nginx && apt update && (cd /nginx && apt source nginx=$NGINX_VERSION_REQ && mv  $(ls -d /nginx/nginx-*) /nginx/nginx-latest)
 cp $CI_PROJECT_DIR/rules /nginx/nginx-latest/debian/rules
 rm -rf ModSecurity
-git clone --depth 1 -b v3.0.14 https://github.com/SpiderLabs/ModSecurity.git \
+git clone --depth 1 -b "$MODSECURITY_VERSION" https://github.com/owasp-modsecurity/ModSecurity.git \
     && (cd ModSecurity \
     && git submodule update --init \
     && ./build.sh \
@@ -67,11 +72,11 @@ git clone --depth 1 -b v3.0.14 https://github.com/SpiderLabs/ModSecurity.git \
     && make install \
     && mkdir -p /usr/local/modsecurity/etc \
     && cp modsecurity.conf-recommended /usr/local/modsecurity/etc/modsecurity.conf \
-    && wget -O /usr/local/modsecurity/etc/unicode.mapping https://raw.githubusercontent.com/SpiderLabs/ModSecurity/v3/master/unicode.mapping)
+    && wget -O /usr/local/modsecurity/etc/unicode.mapping "https://raw.githubusercontent.com/owasp-modsecurity/ModSecurity/$MODSECURITY_VERSION/unicode.mapping")
 
-git clone --depth 1 https://github.com/SpiderLabs/ModSecurity-nginx.git && mv ModSecurity-nginx /usr/src/modsecurity
+git clone --depth 1 -b "$MODSECURITY_NGINX_VERSION" https://github.com/owasp-modsecurity/ModSecurity-nginx.git && mv ModSecurity-nginx /usr/src/modsecurity
 
-git clone --depth 1 https://github.com/coreruleset/coreruleset.git /etc/nginx/modsec && rm -rf /etc/nginx/modsec/.git
+git clone --depth 1 -b "$CRS_VERSION" https://github.com/coreruleset/coreruleset.git /etc/nginx/modsec && rm -rf /etc/nginx/modsec/.git
 
 cp $CI_PROJECT_DIR/modsec/main.conf /etc/nginx/modsec/main.conf
 
@@ -80,7 +85,13 @@ cp $CI_PROJECT_DIR/modsec/main.conf /etc/nginx/modsec/main.conf
 mkdir -p $CI_PROJECT_DIR/out
 cp /nginx/nginx_*.deb $CI_PROJECT_DIR/out/ || { echo "No non-dbg .deb found"; exit 1; }
 
-md5sum $CI_PROJECT_DIR/out/*.deb 
+(cd $CI_PROJECT_DIR/out && sha256sum *.deb | tee SHA256SUMS)
+cat > $CI_PROJECT_DIR/out/VERSIONS.txt <<VEOF
+nginx: $NGINX_VERSION_REQ
+libmodsecurity: $MODSECURITY_VERSION
+ModSecurity-nginx: $MODSECURITY_NGINX_VERSION
+coreruleset: $CRS_VERSION
+VEOF
 
 echo "Setup CLOUD_CLI"
 apt update && apt install python3 python3-venv -y  &&   python3 -m venv . && . bin/activate && pip3 install cloudsmith-cli
