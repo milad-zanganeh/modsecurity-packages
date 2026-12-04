@@ -2,9 +2,8 @@
 set -e 
 export DEBIAN_FRONTEND=noninteractive
 CI_PROJECT_DIR=$PWD
-
-# Pinned component versions (override via environment to bump)
-MODSECURITY_VERSION="${MODSECURITY_VERSION:-v3.0.17}"
+  
+sMODSECURITY_VERSION="${MODSECURITY_VERSION:-v3.0.17}"
 MODSECURITY_NGINX_VERSION="${MODSECURITY_NGINX_VERSION:-v1.0.4}"
 CRS_VERSION="${CRS_VERSION:-v4.31.0}"
 NGINX_VERSION_REQ=$(echo "$TAG_NAME" | sed -E 's/^nginx-//; s/^[vV]//')
@@ -65,7 +64,7 @@ cp $CI_PROJECT_DIR/rules /nginx/nginx-latest/debian/rules
 rm -rf ModSecurity
 git clone --depth 1 -b "$MODSECURITY_VERSION" https://github.com/owasp-modsecurity/ModSecurity.git \
     && (cd ModSecurity \
-    && git submodule update --init \
+    && git submodule update --init --recursive \
     && ./build.sh \
     && ./configure --with-yajl --with-pcre2=/usr \
     && make -j$(nproc) \
