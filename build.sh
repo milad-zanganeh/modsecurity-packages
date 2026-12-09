@@ -2,8 +2,9 @@
 set -e 
 export DEBIAN_FRONTEND=noninteractive
 CI_PROJECT_DIR=$PWD
-  
-sMODSECURITY_VERSION="${MODSECURITY_VERSION:-v3.0.17}"
+
+# Pinned component versions (override via environment to bump)
+MODSECURITY_VERSION="${MODSECURITY_VERSION:-v3.0.17}"
 MODSECURITY_NGINX_VERSION="${MODSECURITY_NGINX_VERSION:-v1.0.4}"
 CRS_VERSION="${CRS_VERSION:-v4.31.0}"
 NGINX_VERSION_REQ=$(echo "$TAG_NAME" | sed -E 's/^nginx-//; s/^[vV]//')
@@ -62,8 +63,8 @@ apt install -y \
 rm -rf /nginx && mkdir -p /nginx && apt update && (cd /nginx && apt source nginx=$NGINX_VERSION_REQ && mv  $(ls -d /nginx/nginx-*) /nginx/nginx-latest)
 cp $CI_PROJECT_DIR/rules /nginx/nginx-latest/debian/rules
 rm -rf ModSecurity
-git clone --depth 1 -b "$MODSECURITY_VERSION" https://github.com/owasp-modsecurity/ModSecurity.git \
-    && (cd ModSecurity \
+git clone --depth 1 -b "$MODSECURITY_VERSION" https://github.com/owasp-modsecurity/ModSecurity.git
+(cd ModSecurity \
     && git submodule update --init --recursive \
     && ./build.sh \
     && ./configure --with-yajl --with-pcre2=/usr \
@@ -79,7 +80,16 @@ git clone --depth 1 -b "$CRS_VERSION" https://github.com/coreruleset/coreruleset
 
 cp $CI_PROJECT_DIR/modsec/main.conf /etc/nginx/modsec/main.conf
 
-(cd /nginx/nginx-latest && dpkg-buildpackage -b -us -uc)
+echo "libmodsecurity install check:"
+ls -la /usr/local/modsecurity/lib /usr/local/modsecurity/include/modsecurity/modsecurity.h
+ldd /usr/local/modsecurity/lib/libmodsecurity.so | grep -i "not found" && { echo "ERROR: libmodsecurity has unresolved dependencies"; exit 1; } || true
+
+(cd /nginx/nginx-latest && dpkg-buildpackage -b -us -uc) || {
+    echo "=== nginx configure failed; compiler output from objs/autoconf.err ==="
+    cat /nginx/nginx-latest/objs/autoconf.err 2>/dev/null || true
+    find /nginx/nginx-latest -name autoconf.err -exec cat {} \; 2>/dev/null | tail -60
+    exit 1
+}
 
 mkdir -p $CI_PROJECT_DIR/out
 cp /nginx/nginx_*.deb $CI_PROJECT_DIR/out/ || { echo "No non-dbg .deb found"; exit 1; }
